@@ -72,55 +72,8 @@ jobs:
           "$HOME/.cargo/bin/cargo" build --release --target i686-linux-android
           "$HOME/.cargo/bin/cargo" build --release --target x86_64-linux-android
           sed -i 's/^[[:space:]]*//' .cargo/config.toml
-          cat > ../tools/fix-eh-personality.py <<'PYEOF'
-          import struct, sys
-          TARGET = b"__rust_eh_personality"
-          def fix(path):
-              data = bytearray(open(path, "rb").read())
-              assert data[:4] == b"\x7fELF"
-              is64 = data[4] == 2
-              end = "<" if data[5] == 1 else ">"
-              if is64:
-                  e_shoff, = struct.unpack_from(end + "Q", data, 0x28)
-                  e_shentsize, e_shnum, _ = struct.unpack_from(end + "HHH", data, 0x3A)
-              else:
-                  e_shoff, = struct.unpack_from(end + "I", data, 0x20)
-                  e_shentsize, e_shnum, _ = struct.unpack_from(end + "HHH", data, 0x2E)
-              shs = []
-              for i in range(e_shnum):
-                  sh = struct.unpack_from(end + ("IIQQQQIIQQ" if is64 else "IIIIIIIIII"),
-                                          data, e_shoff + i * e_shentsize)
-                  shs.append({"type": sh[1], "offset": sh[4], "size": sh[5],
-                              "link": sh[6], "entsize": sh[9]})
-              dynsym = next(s for s in shs if s["type"] == 11)
-              strtab_s = shs[dynsym["link"]]
-              strtab = bytes(data[strtab_s["offset"]:strtab_s["offset"] + strtab_s["size"]])
-              def name_at(off):
-                  z = strtab.find(b"\0", off)
-                  return strtab[off:z if z >= 0 else len(strtab)]
-              entsize = dynsym["entsize"] or (24 if is64 else 16)
-              target = donor = None
-              for i in range(dynsym["size"] // entsize):
-                  o = dynsym["offset"] + i * entsize
-                  if is64:
-                      st_name, st_info, st_other, st_shndx, st_value, st_size = struct.unpack_from(end + "IBBHQQ", data, o)
-                  else:
-                      st_name, st_value, st_size, st_info, st_other, st_shndx = struct.unpack_from(end + "IIIBBH", data, o)
-                  nm = name_at(st_name)
-                  if nm == TARGET: target = (o, st_name, st_shndx)
-                  if nm.startswith(b"Java_com_thelobby_game_Native_") and st_shndx != 0: donor = (st_value, st_shndx, st_size)
-              if target is None or target[2] != 0:
-                  print(path + ": clean"); return
-              assert donor is not None
-              o, st_name, _ = target
-              st_value, st_shndx, st_size = donor
-              if is64: struct.pack_into(end + "IBBHQQ", data, o, st_name, 0x12, 0, st_shndx, st_value, st_size)
-              else: struct.pack_into(end + "IIIBBH", data, o, st_name, st_value, st_size, 0x12, 0, st_shndx)
-              open(path, "wb").write(data)
-              print(path + ": patched __rust_eh_personality")
-          for p in sys.argv[1:]: fix(p)
-          PYEOF
-          sed -i 's/^          //' ../tools/fix-eh-personality.py
+          mkdir -p ../tools
+          echo 'IyEvdXNyL2Jpbi9lbnYgcHl0aG9uMwoiIiJHdWFyYW50ZWUgbGlibG9iYnkuc28gaGFzIG5vIHVuZGVmaW5lZCBfX3J1c3RfZWhfcGVyc29uYWxpdHkgaW4gLmR5bnN5bS4KCkFuZHJvaWQncyBkeW5hbWljIGxpbmtlciBjaGVja3MgLmR5bnN5bSBhdCBkbG9wZW4gdGltZS4gUnVzdCdzIGNkeWxpYiB2ZXJzaW9uCnNjcmlwdCBjYW4gaGlkZSBvdXIgUnVzdC1sZXZlbCBfX3J1c3RfZWhfcGVyc29uYWxpdHkgc3R1YiwgbGVhdmluZyBhIFNITl9VTkRFRgplbnRyeSB0aGF0IGNhdXNlczoKICBVbnNhdGlzZmllZExpbmtFcnJvcjogZGxvcGVuIGZhaWxlZDogY2Fubm90IGxvY2F0ZSBzeW1ib2wgIl9fcnVzdF9laF9wZXJzb25hbGl0eSIKVGhpcyBwYXRjaGVyIHJld3JpdGVzIHRoYXQgVU5EIGVudHJ5IHRvIHBvaW50IHRvIGFuIGV4cG9ydGVkIEpOSSBmdW5jdGlvbgooaWRlbnRpY2FsIGNvZGUgYWRkcmVzcywgc28gYW55IHBlcnNvbmFsaXR5IGNhbGwgc2ltcGx5IGFib3J0cyBjbGVhbmx5KS4KUnVuIG9uIGVhY2ggYnVpbHQgLnNvIGJlZm9yZSBwYWNrYWdpbmcgaW50byB0aGUgQVBLLgoiIiIKaW1wb3J0IHN0cnVjdAppbXBvcnQgc3lzCgpUQVJHRVQgPSBiIl9fcnVzdF9laF9wZXJzb25hbGl0eSIKCgpkZWYgZml4KHBhdGgpOgogICAgd2l0aCBvcGVuKHBhdGgsICJyYiIpIGFzIGY6CiAgICAgICAgZGF0YSA9IGJ5dGVhcnJheShmLnJlYWQoKSkKICAgIGFzc2VydCBkYXRhWzo0XSA9PSBiIlx4N2ZFTEYiLCAibm90IGFuIEVMRiBmaWxlIgogICAgaXM2NCA9IGRhdGFbNF0gPT0gMgogICAgZW5kID0gIjwiIGlmIGRhdGFbNV0gPT0gMSBlbHNlICI+IgoKICAgIGlmIGlzNjQ6CiAgICAgICAgZV9zaG9mZiwgPSBzdHJ1Y3QudW5wYWNrX2Zyb20oZW5kICsgIlEiLCBkYXRhLCAweDI4KQogICAgICAgIGVfc2hlbnRzaXplLCBlX3NobnVtLCBlX3Noc3RybmR4ID0gc3RydWN0LnVucGFja19mcm9tKGVuZCArICJISEgiLCBkYXRhLCAweDNBKQogICAgZWxzZToKICAgICAgICBlX3Nob2ZmLCA9IHN0cnVjdC51bnBhY2tfZnJvbShlbmQgKyAiSSIsIGRhdGEsIDB4MjApCiAgICAgICAgZV9zaGVudHNpemUsIGVfc2hudW0sIGVfc2hzdHJuZHggPSBzdHJ1Y3QudW5wYWNrX2Zyb20oZW5kICsgIkhISCIsIGRhdGEsIDB4MkUpCgogICAgc2hzID0gW10KICAgIGZvciBpIGluIHJhbmdlKGVfc2hudW0pOgogICAgICAgIG8gPSBlX3Nob2ZmICsgaSAqIGVfc2hlbnRzaXplCiAgICAgICAgaWYgaXM2NDoKICAgICAgICAgICAgc2ggPSBzdHJ1Y3QudW5wYWNrX2Zyb20oZW5kICsgIklJUVFRUUlJUVEiLCBkYXRhLCBvKQogICAgICAgIGVsc2U6CiAgICAgICAgICAgIHNoID0gc3RydWN0LnVucGFja19mcm9tKGVuZCArICJJSUlJSUlJSUlJIiwgZGF0YSwgbykKICAgICAgICBzaHMuYXBwZW5kKHsidHlwZSI6IHNoWzFdLCAib2Zmc2V0Ijogc2hbNF0sICJzaXplIjogc2hbNV0sICJsaW5rIjogc2hbNl0sCiAgICAgICAgICAgICAgICAgICAgImVudHNpemUiOiBzaFs5XX0pCgogICAgZHluc3ltID0gbmV4dCgocyBmb3IgcyBpbiBzaHMgaWYgc1sidHlwZSJdID09IDExKSwgTm9uZSkKICAgIGFzc2VydCBkeW5zeW0gaXMgbm90IE5vbmUsICJubyBTSFRfRFlOU1lNIHNlY3Rpb24iCiAgICBzdHJ0YWJfcyA9IHNoc1tkeW5zeW1bImxpbmsiXV0KICAgIHN0cnRhYiA9IGJ5dGVzKGRhdGFbc3RydGFiX3NbIm9mZnNldCJdOnN0cnRhYl9zWyJvZmZzZXQiXSArIHN0cnRhYl9zWyJzaXplIl1dKQoKICAgIGRlZiBuYW1lX2F0KG9mZik6CiAgICAgICAgeiA9IHN0cnRhYi5maW5kKGIiXDAiLCBvZmYpCiAgICAgICAgcmV0dXJuIHN0cnRhYltvZmY6eiBpZiB6ID49IDAgZWxzZSBsZW4oc3RydGFiKV0KCiAgICBlbnRzaXplID0gZHluc3ltWyJlbnRzaXplIl0gb3IgKDI0IGlmIGlzNjQgZWxzZSAxNikKICAgIG4gPSBkeW5zeW1bInNpemUiXSAvLyBlbnRzaXplCiAgICB0YXJnZXQgPSBOb25lCiAgICBkb25vciA9IE5vbmUKICAgIGZvciBpIGluIHJhbmdlKG4pOgogICAgICAgIG8gPSBkeW5zeW1bIm9mZnNldCJdICsgaSAqIGVudHNpemUKICAgICAgICBpZiBpczY0OgogICAgICAgICAgICBzdF9uYW1lLCBzdF9pbmZvLCBzdF9vdGhlciwgc3Rfc2huZHgsIHN0X3ZhbHVlLCBzdF9zaXplID0gc3RydWN0LnVucGFja19mcm9tKAogICAgICAgICAgICAgICAgZW5kICsgIklCQkhRUSIsIGRhdGEsIG8pCiAgICAgICAgZWxzZToKICAgICAgICAgICAgc3RfbmFtZSwgc3RfdmFsdWUsIHN0X3NpemUsIHN0X2luZm8sIHN0X290aGVyLCBzdF9zaG5keCA9IHN0cnVjdC51bnBhY2tfZnJvbSgKICAgICAgICAgICAgICAgIGVuZCArICJJSUlCQkgiLCBkYXRhLCBvKQogICAgICAgIG5tID0gbmFtZV9hdChzdF9uYW1lKQogICAgICAgIGlmIG5tID09IFRBUkdFVDoKICAgICAgICAgICAgdGFyZ2V0ID0gKG8sIHN0X25hbWUsIHN0X3NobmR4KQogICAgICAgIGlmIG5tLnN0YXJ0c3dpdGgoYiJKYXZhX2NvbV90aGVsb2JieV9nYW1lX05hdGl2ZV8iKSBhbmQgc3Rfc2huZHggIT0gMDoKICAgICAgICAgICAgZG9ub3IgPSAoc3RfdmFsdWUsIHN0X3NobmR4LCBzdF9zaXplKQoKICAgIGlmIHRhcmdldCBpcyBOb25lOgogICAgICAgIHByaW50KHBhdGggKyAiOiBubyBfX3J1c3RfZWhfcGVyc29uYWxpdHkgaW4gLmR5bnN5bSAoY2xlYW4pIikKICAgICAgICByZXR1cm4KICAgIG8sIHN0X25hbWUsIHN0X3NobmR4ID0gdGFyZ2V0CiAgICBpZiBzdF9zaG5keCAhPSAwOgogICAgICAgIHByaW50KHBhdGggKyAiOiBfX3J1c3RfZWhfcGVyc29uYWxpdHkgYWxyZWFkeSBkZWZpbmVkIChjbGVhbikiKQogICAgICAgIHJldHVybgogICAgYXNzZXJ0IGRvbm9yIGlzIG5vdCBOb25lLCAibm8gZGVmaW5lZCBKTkkgZnVuY3Rpb24gdG8gYm9ycm93IGEgc2VjdGlvbiBmcm9tIgogICAgc3RfdmFsdWUsIHN0X3NobmR4LCBzdF9zaXplID0gZG9ub3IKICAgIHN0X2luZm8gPSAoMSA8PCA0KSB8IDIgICMgU1RCX0dMT0JBTCB8IFNUVF9GVU5DCiAgICBpZiBpczY0OgogICAgICAgIHN0cnVjdC5wYWNrX2ludG8oZW5kICsgIklCQkhRUSIsIGRhdGEsIG8sIHN0X25hbWUsIHN0X2luZm8sIDAsCiAgICAgICAgICAgICAgICAgICAgICAgICBzdF9zaG5keCwgc3RfdmFsdWUsIHN0X3NpemUpCiAgICBlbHNlOgogICAgICAgIHN0cnVjdC5wYWNrX2ludG8oZW5kICsgIklJSUJCSCIsIGRhdGEsIG8sIHN0X25hbWUsIHN0X3ZhbHVlLCBzdF9zaXplLAogICAgICAgICAgICAgICAgICAgICAgICAgc3RfaW5mbywgMCwgc3Rfc2huZHgpCiAgICB3aXRoIG9wZW4ocGF0aCwgIndiIikgYXMgZjoKICAgICAgICBmLndyaXRlKGRhdGEpCiAgICBwcmludChwYXRoICsgIjogcGF0Y2hlZCBfX3J1c3RfZWhfcGVyc29uYWxpdHkgdG8gZGVmaW5lZCAoIiArIHN0cihzdF9zaG5keCkgKyAiKSIpCgoKaWYgX19uYW1lX18gPT0gIl9fbWFpbl9fIjoKICAgIGZvciBwIGluIHN5cy5hcmd2WzE6XToKICAgICAgICBmaXgocCkK' | base64 -d > ../tools/fix-eh-personality.py
           python3 ../tools/fix-eh-personality.py \
             target/aarch64-linux-android/release/liblobby.so \
             target/armv7-linux-androideabi/release/liblobby.so \
