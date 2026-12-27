@@ -10,8 +10,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Unzip kit zip (if the repo only contains a zip)
         run: |
-          if [ -f the-lobby-native-kit-sfw-v2.3.zip ]; then
-            unzip -o the-lobby-native-kit-sfw-v2.3.zip
+          if [ -f the-lobby-native-kit-sfw-v2.4.zip ]; then
+            unzip -o the-lobby-native-kit-sfw-v2.4.zip
           else
             for z in *.zip; do [ -e "$z" ] && unzip -o "$z"; done
           fi
