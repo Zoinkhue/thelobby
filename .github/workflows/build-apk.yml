@@ -10,8 +10,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Unzip kit zip (if the repo only contains a zip)
         run: |
-          if [ -f the-lobby-native-kit-sfw-v2.2.zip ]; then
-            unzip -o the-lobby-native-kit-sfw-v2.2.zip
+          if [ -f the-lobby-native-kit-sfw-v2.3.zip ]; then
+            unzip -o the-lobby-native-kit-sfw-v2.3.zip
           else
             for z in *.zip; do [ -e "$z" ] && unzip -o "$z"; done
           fi
@@ -56,12 +56,14 @@ jobs:
           cat > .cargo/config.toml <<EOF
           [target.aarch64-linux-android]
           linker = "$CLANG/aarch64-linux-android27-clang"
+          rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
           [target.armv7-linux-androideabi]
           linker = "$CLANG/armv7a-linux-androideabi27-clang"
           [target.i686-linux-android]
           linker = "$CLANG/i686-linux-android27-clang"
           [target.x86_64-linux-android]
           linker = "$CLANG/x86_64-linux-android27-clang"
+          rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
           EOF
           "$HOME/.cargo/bin/cargo" build --release --target aarch64-linux-android
           "$HOME/.cargo/bin/cargo" build --release --target armv7-linux-androideabi
@@ -107,7 +109,8 @@ jobs:
           "$BT/aapt2" compile --dir apk/res -o build/res.flata
           "$BT/aapt2" link -o the-lobby-base.apk -I "$PLAT/android.jar" --manifest apk/AndroidManifest.xml -R build/res.flata -A apk/assets --auto-add-overlay -0 mp3 -0 wav -0 png
           (cd apk && zip -q ../the-lobby-base.apk classes.dex lib/*/liblobby.so)
-          "$BT/zipalign" -f -p 4 the-lobby-base.apk the-lobby-aligned.apk
+          "$BT/zipalign" -f -P 16 4 the-lobby-base.apk the-lobby-aligned.apk 2>/dev/null \
+            || "$BT/zipalign" -f -p 4 the-lobby-base.apk the-lobby-aligned.apk
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -keystore debug.keystore -alias androiddebugkey \
               -keyalg RSA -keysize 2048 -validity 10000 -storepass android \
@@ -118,6 +121,7 @@ jobs:
             --out the-lobby.apk the-lobby-aligned.apk
           "$BT/apksigner" verify --print-certs the-lobby.apk | head -5
           "$BT/aapt2" dump badging the-lobby.apk | head -25
+          unzip -l the-lobby.apk | grep 'lib/.*/liblobby.so'
       - uses: actions/upload-artifact@v4
         with:
           name: the-lobby-apk
