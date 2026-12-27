@@ -1,0 +1,52 @@
+# THE LOBBY - GitHub Actions build (no computer/phone compute needed).
+# In the kit zip this file lives at: .github/workflows/build-apk.yml
+# (repo root). Push the repo -> Actions tab -> download the APK artifact.
+name: Build THE LOBBY APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip kit (if the repo only contains github-kit.zip)
+        run: |
+          if [ -f github-kit.zip ]; then unzip -o github-kit.zip; fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Rust + Android target
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+          "$HOME/.cargo/bin/rustup" target add aarch64-linux-android
+      - name: Build native lib (Rust -> arm64 .so via NDK clang)
+        run: |
+          cd src/android/rust
+          cat ../../game.rs ../native/jni_glue.rs > lib.rs
+          NDK=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
+          mkdir -p .cargo
+          printf '[target.aarch64-linux-android]\nlinker = "%s/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android27-clang"\n' "$NDK" > .cargo/config.toml
+          "$HOME/.cargo/bin/cargo" build --release --target aarch64-linux-android
+          mkdir -p ../apk/lib/arm64-v8a
+          cp target/aarch64-linux-android/release/liblobby.so ../apk/lib/arm64-v8a/
+      - name: Java + dex + package + sign
+        run: |
+          cd src/android
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          mkdir -p build/classes apk/assets/music apk/assets/images
+          javac -cp "$ANDROID_HOME/platforms/android-35/android.jar" \
+            -d build/classes java/com/thelobby/game/*.java
+          "$BT/d8" --release --output apk/classes.dex $(find build/classes -name '*.class')
+          cp ../music/*.mp3 apk/assets/music/
+          cp ../images/*-secret.jpg apk/assets/images/
+          (cd apk && zip -qr ../the-lobby-unsigned.apk *)
+          "$BT/zipalign" -f -p 4 the-lobby-unsigned.apk the-lobby-aligned.apk
+          keytool -genkeypair -keystore debug.keystore -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 -validity 10000 -storepass android \
+            -keypass android -dname "CN=Android Debug,O=Android,C=US"
+          "$BT/apksigner" sign --ks debug.keystore --ks-pass pass:android \
+            --out the-lobby.apk the-lobby-aligned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: the-lobby-apk
+          path: src/android/the-lobby.apk
