@@ -10,7 +10,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Unzip kit zip (if the repo only contains a zip)
         run: |
-          for z in *.zip; do [ -e "$z" ] && unzip -o "$z"; done
+          if [ -f the-lobby-native-kit-sfw-v2.2.zip ]; then
+            unzip -o the-lobby-native-kit-sfw-v2.2.zip
+          else
+            for z in *.zip; do [ -e "$z" ] && unzip -o "$z"; done
+          fi
           if [ ! -d src/android ] && [ -d thelobby/src/android ]; then mv thelobby/src ./src; fi
           ls src/android
       - name: Cache signing key (so updates install over old builds)
