@@ -8,9 +8,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unzip kit (if the repo only contains github-kit.zip)
+      - name: Unzip kit zip (if the repo only contains a zip)
         run: |
-          if [ -f github-kit.zip ]; then unzip -o github-kit.zip; fi
+          for z in *.zip; do [ -e "$z" ] && unzip -o "$z"; done
+          if [ ! -d src/android ] && [ -d thelobby/src/android ]; then mv thelobby/src ./src; fi
+          ls src/android
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
