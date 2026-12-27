@@ -28,9 +28,23 @@ jobs:
           "$HOME/.cargo/bin/rustup" target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
       - name: Build native lib (Rust -> 4 Android ABIs via NDK clang)
         run: |
-          cd src/android
-          node tools/make-sfw-source.js
-          cd rust
+          cd src/android/rust
+          # SFW crate root straight from game.rs (no JS helper needed in the repo):
+          # strip NSFW geometry blocks and hard-disable the secret equip trigger.
+          awk '
+            /PUDDIN.s chest:|SECRET: puckered entry ring|LOLLIE mid-blowjob:/ { skip=1; started=0; brace=0; next }
+            skip {
+              if (!started && ($0 ~ /^[[:space:]]*if /)) started=1
+              if (started) {
+                brace += gsub(/\{/, "{")
+                brace -= gsub(/\}/, "}")
+                if (brace <= 0) { skip=0; started=0 }
+              }
+              next
+            }
+            { gsub(/if dick_edge && g\.hunter < 0 && g\.mapmode != 2 && g\.mapmode != 3 \{/, "if false && dick_edge && g.hunter < 0 && g.mapmode != 2 && g.mapmode != 3 {"); print }
+          ' ../../game.rs > lib.rs
+          cat ../native/jni_glue.rs >> lib.rs
           NDK=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
           CLANG="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           mkdir -p .cargo
