@@ -42,7 +42,8 @@ jobs:
               }
               next
             }
-            { gsub(/if dick_edge && g\.hunter < 0 && g\.mapmode != 2 && g\.mapmode != 3 \{/, "if false && dick_edge && g.hunter < 0 && g.mapmode != 2 && g.mapmode != 3 {"); print }
+            /if dick_edge && g\.hunter < 0 && g\.mapmode != 2 && g\.mapmode != 3 \{/ { print "    if false {"; next }
+            { print }
           ' ../../game.rs > lib.rs
           cat ../native/jni_glue.rs >> lib.rs
           NDK=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
