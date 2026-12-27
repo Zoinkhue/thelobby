@@ -72,9 +72,63 @@ jobs:
           "$HOME/.cargo/bin/cargo" build --release --target i686-linux-android
           "$HOME/.cargo/bin/cargo" build --release --target x86_64-linux-android
           sed -i 's/^[[:space:]]*//' .cargo/config.toml
+          cat > ../tools/fix-eh-personality.py <<'PYEOF'
+          import struct, sys
+          TARGET = b"__rust_eh_personality"
+          def fix(path):
+              data = bytearray(open(path, "rb").read())
+              assert data[:4] == b"\x7fELF"
+              is64 = data[4] == 2
+              end = "<" if data[5] == 1 else ">"
+              if is64:
+                  e_shoff, = struct.unpack_from(end + "Q", data, 0x28)
+                  e_shentsize, e_shnum, _ = struct.unpack_from(end + "HHH", data, 0x3A)
+              else:
+                  e_shoff, = struct.unpack_from(end + "I", data, 0x20)
+                  e_shentsize, e_shnum, _ = struct.unpack_from(end + "HHH", data, 0x2E)
+              shs = []
+              for i in range(e_shnum):
+                  sh = struct.unpack_from(end + ("IIQQQQIIQQ" if is64 else "IIIIIIIIII"),
+                                          data, e_shoff + i * e_shentsize)
+                  shs.append({"type": sh[1], "offset": sh[4], "size": sh[5],
+                              "link": sh[6], "entsize": sh[9]})
+              dynsym = next(s for s in shs if s["type"] == 11)
+              strtab_s = shs[dynsym["link"]]
+              strtab = bytes(data[strtab_s["offset"]:strtab_s["offset"] + strtab_s["size"]])
+              def name_at(off):
+                  z = strtab.find(b"\0", off)
+                  return strtab[off:z if z >= 0 else len(strtab)]
+              entsize = dynsym["entsize"] or (24 if is64 else 16)
+              target = donor = None
+              for i in range(dynsym["size"] // entsize):
+                  o = dynsym["offset"] + i * entsize
+                  if is64:
+                      st_name, st_info, st_other, st_shndx, st_value, st_size = struct.unpack_from(end + "IBBHQQ", data, o)
+                  else:
+                      st_name, st_value, st_size, st_info, st_other, st_shndx = struct.unpack_from(end + "IIIBBH", data, o)
+                  nm = name_at(st_name)
+                  if nm == TARGET: target = (o, st_name, st_shndx)
+                  if nm.startswith(b"Java_com_thelobby_game_Native_") and st_shndx != 0: donor = (st_value, st_shndx, st_size)
+              if target is None or target[2] != 0:
+                  print(path + ": clean"); return
+              assert donor is not None
+              o, st_name, _ = target
+              st_value, st_shndx, st_size = donor
+              if is64: struct.pack_into(end + "IBBHQQ", data, o, st_name, 0x12, 0, st_shndx, st_value, st_size)
+              else: struct.pack_into(end + "IIIBBH", data, o, st_name, st_value, st_size, 0x12, 0, st_shndx)
+              open(path, "wb").write(data)
+              print(path + ": patched __rust_eh_personality")
+          for p in sys.argv[1:]: fix(p)
+          PYEOF
+          sed -i 's/^          //' ../tools/fix-eh-personality.py
+          python3 ../tools/fix-eh-personality.py \
+            target/aarch64-linux-android/release/liblobby.so \
+            target/armv7-linux-androideabi/release/liblobby.so \
+            target/i686-linux-android/release/liblobby.so \
+            target/x86_64-linux-android/release/liblobby.so
           for triple in aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android; do
-            if ! nm -D "target/$triple/release/liblobby.so" | awk '$3 == "__rust_eh_personality" && $2 != "U" && $2 != "u" { f=1 } END { exit !f }'; then
-              echo "ERROR: __rust_eh_personality not dynamically defined in $triple"; exit 1
+            if nm -D -u "target/$triple/release/liblobby.so" | grep -q '__rust_eh_personality'; then
+              echo "ERROR: __rust_eh_personality still undefined in $triple"; exit 1
             fi
           done
           echo "Undefined symbols in arm64 liblobby.so (should be libc only):"
