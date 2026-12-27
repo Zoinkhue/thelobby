@@ -38,7 +38,7 @@ jobs:
           mkdir -p build/classes apk/assets/music apk/assets/images
           javac -cp "$ANDROID_HOME/platforms/android-35/android.jar" \
             -d build/classes java/com/thelobby/game/*.java
-          "$BT/d8" --release --output apk/classes.dex $(find build/classes -name '*.class')
+          "$BT/d8" --release --output apk $(find build/classes -name '*.class')
           cp ../music/*.mp3 apk/assets/music/
           cp ../images/*-secret.jpg apk/assets/images/
           (cd apk && zip -qr ../the-lobby-unsigned.apk *)
