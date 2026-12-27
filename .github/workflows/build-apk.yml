@@ -41,13 +41,29 @@ jobs:
           "$BT/d8" --release --output apk $(find build/classes -name '*.class')
           cp ../music/*.mp3 apk/assets/music/
           cp ../images/*-secret.jpg apk/assets/images/
-          (cd apk && zip -qr ../the-lobby-unsigned.apk *)
-          "$BT/zipalign" -f -p 4 the-lobby-unsigned.apk the-lobby-aligned.apk
+          cat > apk/AndroidManifest.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.thelobby.game" android:versionCode="1" android:versionName="1.0">
+              <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="35" />
+              <application android:label="THE LOBBY" android:allowBackup="false" android:supportsRtl="true">
+                  <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="sensorLandscape">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          XML
+          "$BT/aapt2" link -o the-lobby-base.apk -I "$ANDROID_HOME/platforms/android-35/android.jar" --manifest apk/AndroidManifest.xml -A apk/assets --auto-add-overlay
+          (cd apk && zip -q ../the-lobby-base.apk classes.dex lib/arm64-v8a/liblobby.so)
+          "$BT/zipalign" -f -p 4 the-lobby-base.apk the-lobby-aligned.apk
           keytool -genkeypair -keystore debug.keystore -alias androiddebugkey \
             -keyalg RSA -keysize 2048 -validity 10000 -storepass android \
             -keypass android -dname "CN=Android Debug,O=Android,C=US"
           "$BT/apksigner" sign --ks debug.keystore --ks-pass pass:android \
             --out the-lobby.apk the-lobby-aligned.apk
+          "$BT/aapt2" dump badging the-lobby.apk | head -25
       - uses: actions/upload-artifact@v4
         with:
           name: the-lobby-apk
