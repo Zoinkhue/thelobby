@@ -50,25 +50,22 @@ jobs:
             { print }
           ' ../../game.rs > lib.rs
           cat ../native/jni_glue.rs >> lib.rs
-          # Remove any Rust-level stub; the linker --defsym below defines the
-          # dynamic symbol directly so Cargo's `strip = true` cannot drop it.
-          perl -0pi -e 's/#\[no_mangle\]\s*pub extern "C" fn __rust_eh_personality\(\) \{\}\s*//g' lib.rs
           NDK=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
           CLANG="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           mkdir -p .cargo
           cat > .cargo/config.toml <<EOF
           [target.aarch64-linux-android]
           linker = "$CLANG/aarch64-linux-android27-clang"
-          rustflags = ["-C", "link-arg=-Wl,--defsym=__rust_eh_personality=0", "-C", "link-arg=-Wl,-z,max-page-size=16384"]
+          rustflags = ["-C", "link-arg=-Wl,--export-dynamic-symbol=__rust_eh_personality", "-C", "link-arg=-Wl,-z,max-page-size=16384"]
           [target.armv7-linux-androideabi]
           linker = "$CLANG/armv7a-linux-androideabi27-clang"
-          rustflags = ["-C", "link-arg=-Wl,--defsym=__rust_eh_personality=0"]
+          rustflags = ["-C", "link-arg=-Wl,--export-dynamic-symbol=__rust_eh_personality"]
           [target.i686-linux-android]
           linker = "$CLANG/i686-linux-android27-clang"
-          rustflags = ["-C", "link-arg=-Wl,--defsym=__rust_eh_personality=0"]
+          rustflags = ["-C", "link-arg=-Wl,--export-dynamic-symbol=__rust_eh_personality"]
           [target.x86_64-linux-android]
           linker = "$CLANG/x86_64-linux-android27-clang"
-          rustflags = ["-C", "link-arg=-Wl,--defsym=__rust_eh_personality=0", "-C", "link-arg=-Wl,-z,max-page-size=16384"]
+          rustflags = ["-C", "link-arg=-Wl,--export-dynamic-symbol=__rust_eh_personality", "-C", "link-arg=-Wl,-z,max-page-size=16384"]
           EOF
           "$HOME/.cargo/bin/cargo" build --release --target aarch64-linux-android
           "$HOME/.cargo/bin/cargo" build --release --target armv7-linux-androideabi
@@ -76,8 +73,8 @@ jobs:
           "$HOME/.cargo/bin/cargo" build --release --target x86_64-linux-android
           sed -i 's/^[[:space:]]*//' .cargo/config.toml
           for triple in aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android; do
-            if nm -D -u "target/$triple/release/liblobby.so" | grep -q '__rust_eh_personality'; then
-              echo "ERROR: __rust_eh_personality still undefined in $triple"; exit 1
+            if ! nm -D "target/$triple/release/liblobby.so" | awk '$3 == "__rust_eh_personality" && $2 != "U" && $2 != "u" { f=1 } END { exit !f }'; then
+              echo "ERROR: __rust_eh_personality not dynamically defined in $triple"; exit 1
             fi
           done
           echo "Undefined symbols in arm64 liblobby.so (should be libc only):"
